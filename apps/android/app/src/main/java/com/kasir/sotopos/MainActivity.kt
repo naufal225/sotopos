@@ -18,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.kasir.sotopos.core.auth.TokenStore
+import com.kasir.sotopos.feature.cashier.CashierScreen
 import com.kasir.sotopos.feature.pairing.PairingScreen
 import com.kasir.sotopos.ui.theme.SotoposTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -49,15 +50,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         composable("cashier") {
-                            // Sementara placeholder sampai Tahap 5 (CashierScreen) masuk
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .safeDrawingPadding(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("Tablet berhasil di-pair & katalog tersimpan di Room!")
-                            }
+                            CashierScreen()
                         }
                     }
                 }
