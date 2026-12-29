@@ -5,14 +5,21 @@ import (
 	"log/slog"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	sqlcgen "sotopos/db/generated"
+	"sotopos/internal/auth"
+	"sotopos/internal/catalog"
 	"sotopos/internal/config"
 	"sotopos/internal/health"
 	"sotopos/internal/middleware"
+	"sotopos/internal/platform"
 	"sotopos/internal/static"
+	"sotopos/internal/sync"
+	"sotopos/internal/transactions"
 )
 
-func newRouter(cfg config.Config, logger *slog.Logger, readiness health.ReadinessChecker) (*gin.Engine, error) {
+func newRouter(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool) (*gin.Engine, error) {
 	gin.SetMode(ginMode(cfg.AppEnv))
 
 	r := gin.New()
@@ -21,9 +28,36 @@ func newRouter(cfg config.Config, logger *slog.Logger, readiness health.Readines
 	}
 	r.Use(middleware.RequestLogger(logger), middleware.Recovery(logger))
 
+	var readiness health.ReadinessChecker
+	if pool != nil {
+		readiness = pool
+	}
+
 	root := r.Group("/")
 	health.RegisterRoutes(root, health.NewHandler(health.NewService(readiness), logger))
 	static.RegisterRoutes(root, static.NewHandler(static.NewService(cfg.ProductStorageDir), logger))
+
+	tokens := platform.NewTokenManager(
+		cfg.Auth.JWTSecret,
+		cfg.Auth.JWTIssuer,
+		cfg.Auth.JWTAudience,
+		cfg.Auth.AccessTTL,
+	)
+	limiter := middleware.NewRateLimiter(cfg.RateLimit)
+
+	api := root.Group("/api/v1")
+
+	authService := auth.NewService(pool, tokens, cfg.Auth, logger)
+	auth.RegisterRoutes(api, auth.NewHandler(authService, limiter, logger), tokens)
+
+	var catalogStore catalog.Store
+	if pool != nil {
+		catalogStore = sqlcgen.New(pool)
+	}
+	catalog.RegisterRoutes(api, catalog.NewHandler(catalog.NewService(catalogStore), logger), tokens)
+
+	transactions.RegisterRoutes(api, transactions.NewHandler(transactions.NewService(pool), limiter, logger), tokens)
+	sync.RegisterRoutes(api, sync.NewHandler(sync.NewService(pool, logger), limiter, logger), tokens)
 
 	return r, nil
 }

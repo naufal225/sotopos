@@ -1,11 +1,18 @@
 # SotoPOS — Project Plan (Single Source of Truth)
 
-> **Status dokumen:** Finalized baseline untuk memulai Fase 1 development.  
+> **Status dokumen:** Finalized baseline; backend Fase 1 + auth/pairing/catalog/transactions sudah diimplementasikan dan diverifikasi per 29 Desember 2026.
 > **Diperbarui:** 29 Desember 2026  
 > **Nama produk:** **SotoPOS** (nama kerja sementara; branding final masih terbuka).  
 > **Konteks awal:** Aplikasi Point of Sale (POS) *offline-first* untuk warung makan keluarga Indonesia, dirancang *multi-tenant* dan *multi-outlet ready*.
 
 Dokumen ini menyatukan seluruh keputusan produk, arsitektur, keamanan, skema database, struktur monorepo, roadmap pengerjaan, serta panduan *agentic development*. Jika ada perbedaan dengan catatan lama, dokumen ini (bersama `AGENTS.md` dan `docs/architecture/invariants.md`) menjadi acuan utama.
+
+### Status Implementasi Backend (29 Desember 2026)
+- **Selesai:** server Go modular monolith, health/readiness/static, migrasi + seed development, `internal/config`, `internal/middleware` (JWT auth, role guard, rate limiter), `internal/platform` (TokenManager + audit), dan modul `auth`, `catalog`, `transactions` dengan 18 endpoint aktif (3 system + 15 auth/catalog/transactions).
+- **Kontrak aktif:** lihat `docs/api_endpoints.md` Bagian 11. Ringkasan: login/pair/refresh/logout/me/PIN verify, buat kode pairing, catalog GET, checkout online idempotent, list keyset-pagination, dan detail transaksi.
+- **Seed development:** `backend/api/db/seeds/seed_dev.sql` (tenant/outlet, admin/owner/kasir, kategori, 11 produk termasuk 1 nonaktif, 3 diskon). Kredensial dev: `admin@sotopos.local / Admin123!`, `ibu@warungsoto.local / Owner123!`, kasir Andi perlu pairing (PIN `123456`). Tidak ada device atau kode pairing yang di-seed.
+- **Belum diimplementasikan:** Android app, Web dashboard, sync push/pull, void approval, reports, SSE, notifikasi, settings, manajemen staff/device/outlet, endpoint Platform Admin, dan ganti password. Fase 1 backend siap dipakai client; E2E API + pengujian konkurensi sudah dijalankan terhadap PostgreSQL lokal.
+- **Verification gate backend terakhir:** `sqlc generate` OK; `go vet ./...` OK; `go test ./...` OK; `go test -race ./...` OK (di Windows perlu `C:\msys64\ucrt64\bin` di `PATH` agar `gcc` ditemukan); `govulncheck ./...` → tidak ada vulnerability; `go build ./...` OK. Migrasi sudah diverifikasi `up → down → up`; seed idempotent.
 
 ---
 
@@ -169,8 +176,10 @@ flowchart LR
 - **Offline > 7 hari:** aplikasi masuk mode *read-only* (*Sync Required*), tidak menghapus data Room, dan meminta verifikasi/pairing ulang saat internet kembali.
 
 ### Autentikasi & Keamanan
-- **Owner & Platform Admin:** `email` + `password` (hash `bcrypt`).
-- **Cashier:** kode pairing sekali pakai (`device_pairing_codes`) → menghasilkan `device_id` & device token (disimpan di Android Keystore) + `PIN` opsional.
+- **Owner & Platform Admin:** `email` + `password` (hash `bcrypt`); login pengguna tidak dikenal tetap menjalankan bcrypt terhadap dummy hash untuk mengurangi timing difference.
+- **Cashier:** kode pairing sekali pakai (`device_pairing_codes`, 12 karakter Crockford Base32, disimpan HMAC-SHA-256 dengan `PAIRING_CODE_PEPPER`) → aktivasi dalam satu `pgx.Tx`: klaim kode, lock kasir, revoke device/session lama, buat device + device token (hash SHA-256 disimpan, plaintext hanya di respons untuk Android Keystore), ikat kode ke device, invalidasi kode kasir lain, buat refresh session, audit. `PIN` opsional disimpan bcrypt.
+- **Token:** JWT HS256 stateless untuk access token (1 jam) dengan claim `sub`, `sid`, `role`, `tenant_id`, `outlet_id`, `device_id`, `iat`, `exp`, `iss`, `aud`; refresh token opaque acak 256-bit (7 hari) disimpan SHA-256 di `refresh_sessions` dan dirotasi di baris yang sama. Logout/revoke mencabut refresh session; access token tetap valid sampai `exp` (trade-off stateless JWT yang disengaja).
+- **Rate limit:** limiter in-memory per instance untuk login, pair, refresh, PIN verify, buat kode pairing, dan checkout; konfigurasi melalui env `RATE_LIMIT_*`. Batas terlampaui → `429` + `Retry-After: 1`.
 - **Trusted Proxies:** `r.SetTrustedProxies(...)` diisi dari env `TRUSTED_PROXIES`:
   - Tanpa proxy (lokal): kosong (`nil`).
   - Nginx di VPS yang sama: `127.0.0.1,::1`.
@@ -237,8 +246,8 @@ sotopos/
 
 | Fase | Estimasi | Fokus | Output Utama (DoD) |
 |---|---|---|---|
-| **Fase 1** | Mgg 1–2 (29 Des – 11 Jan) | **Kasir Jalan End-to-End (Prioritas #1)** | Postgres + migrasi + `seed_dev.sql`, foto lokal di `storage/products/`, `GET /catalog`, `POST /transactions`, UI Android kasir tunai jalan |
-| **Fase 2** | Mgg 3–4 (12 Jan – 25 Jan) | **Auth, Pairing, Void & Audit** | Login web, pairing 1 tablet = 1 akun + PIN opsional, token 1j/7h, middleware `TrustedProxies`, void approval, audit *best-effort* |
+| **Fase 1** | Mgg 1–2 (29 Des – 11 Jan) | **Kasir Jalan End-to-End (Prioritas #1)** | Backend selesai: Postgres + migrasi + `seed_dev.sql`, `GET /catalog`, `POST /transactions`, `GET /transactions` + detail; tersisa UI Android kasir tunai |
+| **Fase 2** | Mgg 3–4 (12 Jan – 25 Jan) | **Auth, Pairing, Void & Audit** | Backend auth/pairing/PIN/token/rate-limit sudah selesai; tersisa login web, UI pairing Android, void approval, dan audit viewer |
 | **Fase 3** | Mgg 5–6 (26 Jan – 8 Feb) | **Offline-First & Sync Engine** | Room lokal, WorkManager push/pull idempotent (UUIDv7), batas offline 7 hari, *Accept & Flag*, layar Status Sync |
 | **Fase 4** | Mgg 7–8 (9 Feb – 22 Feb) | **Owner Web Dashboard (React + TS)** | Overview, transaksi & snapshot, approval void, CRUD menu + upload gambar, kelola kasir/tablet, audit log, SSE live monitoring |
 | **Fase 5** | Mgg 9 (23 Feb – 1 Mar) | **Platform Admin & Hardening** | Route `/admin/*` di repo web & middleware backend sama, manajemen tenant, audit platform, backup DB otomatis |
@@ -251,8 +260,8 @@ sotopos/
 
 Agar AI agent menghasilkan kode *robust*, aman dari *race condition*, dan sesuai UI/UX:
 1. Gunakan **`AGENTS.md`** di root repo dan **`docs/architecture/invariants.md`** sebagai aturan wajib.
-2. Buat **`contracts/openapi.yaml`** sebagai kontrak tunggal API untuk Go, Kotlin, dan React.
-3. Siapkan **1 golden module** (mis. `internal/catalog/`) sebagai cetakan handler → service → SQLC → test.
+2. Kontrak API aktif didokumentasikan di `docs/api_endpoints.md`, `contracts/openapi.yaml` (OpenAPI 3.0.3), dan `docs/api-docs.html` (Redoc standalone). Selaraskan ketiganya sebelum implementasi Kotlin/React.
+3. **Golden module** yang sudah diterapkan: `internal/catalog/` sebagai cetakan handler → service → SQLC → test (6 file: `dto.go`, `errors.go`, `handler.go`, `routes.go`, `service.go`, `service_test.go`).
 4. Simpan referensi visual prototype `SotoPOS.tsx` / screenshot untuk acuan UI Android & Web.
 5. Wajibkan **verification gate** sebelum setiap task dinyatakan selesai:
    - Backend: `sqlc generate`, `go vet ./...`, `go test -race ./...`, `govulncheck ./...`, dan tes migrasi `up → down → up`.

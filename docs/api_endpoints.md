@@ -11,6 +11,14 @@ Keterangan Role:
 - `OWNER` — web dashboard tenant miliknya
 - `ADMIN` — Platform Admin (middleware khusus di backend yang sama)
 
+> **Status implementasi backend (29 Des 2026):** 18 endpoint sudah aktif — 3 endpoint system/static + 15 endpoint auth, catalog, dan transactions. Endpoint lain dalam dokumen ini masih berupa kontrak rencana dan belum diimplementasikan. Kontrak lengkap versi aktif ada di Bagian 11.
+
+> **Dokumentasi OpenAPI:** buka [docs/api-docs.html](api-docs.html) (Redoc, standalone) untuk tampilan interaktif. Sumber kontrak ada di [`contracts/openapi.yaml`](../contracts/openapi.yaml). Regenerate dengan:
+> ```bash
+> npx --yes @redocly/cli@latest lint contracts/openapi.yaml
+> npx --yes @redocly/cli@latest build-docs contracts/openapi.yaml -o docs/api-docs.html
+> ```
+
 ---
 
 ## 1. System & Static Assets
@@ -35,6 +43,8 @@ Keterangan Role:
 | `POST` | `/api/v1/auth/pin/verify` | `CASHIER` | Verifikasi PIN opsional kasir secara online (validasi lokal tetap ada untuk offline) | Fase 2 |
 | `PATCH` | `/api/v1/auth/password` | `OWNER`, `ADMIN` | Ganti password akun sendiri | Fase 4 |
 
+Catatan status: `login`, `pair`, `refresh`, `logout`, `me`, `pin/verify`, dan `POST /devices/pairing-codes` sudah diimplementasikan. `PATCH /auth/password` belum.
+
 ---
 
 ## 3. Catalog, Categories, Products & Discount Presets (`catalog`)
@@ -57,6 +67,8 @@ Keterangan Role:
 | `PATCH` | `/api/v1/discount-presets/:id` | `OWNER` | Ubah nama, nilai, atau status aktif preset diskon | Fase 4 |
 | `DELETE` | `/api/v1/discount-presets/:id` | `OWNER` | Nonaktifkan preset diskon | Fase 4 |
 
+Catatan status: seluruh endpoint `GET` pada modul catalog sudah diimplementasikan. Endpoint mutasi (`POST`/`PATCH`/`DELETE`) belum.
+
 ---
 
 ## 4. Transactions & Void Approval (`transactions`)
@@ -71,6 +83,8 @@ Keterangan Role:
 | `GET` | `/api/v1/void-requests/:id` | `OWNER` | Detail pengajuan void beserta snapshot transaksi terkait | Fase 2 |
 | `POST` | `/api/v1/void-requests/:id/approve` | `OWNER` | Setujui void secara atomik → transaksi menjadi `VOID` + catat audit log | Fase 2 |
 | `POST` | `/api/v1/void-requests/:id/reject` | `OWNER` | Tolak void secara atomik → transaksi kembali `COMPLETED` + catat audit log | Fase 2 |
+
+Catatan status: `POST /transactions`, `GET /transactions`, dan `GET /transactions/:id` sudah diimplementasikan. Endpoint void belum.
 
 ---
 
@@ -105,6 +119,8 @@ Keterangan Role:
 | `GET` | `/api/v1/devices` | `OWNER` | List tablet terdaftar beserta `last_seen_at`, `last_synced_at`, `last_ip`, `last_wifi_ssid` | Fase 4 |
 | `PATCH` | `/api/v1/devices/:id` | `OWNER` | Ubah nama/label tablet (`device_name`) | Fase 4 |
 | `POST` | `/api/v1/devices/:id/revoke` | `OWNER` | Cabut akses tablet (hilang/diganti), revoke semua *refresh session* tablet tersebut | Fase 2 |
+
+Catatan status: `POST /devices/pairing-codes` sudah diimplementasikan di modul `auth` (role `OWNER` dan `PLATFORM_ADMIN`). Endpoint manajemen outlet/staff/device lainnya belum.
 
 ---
 
@@ -167,7 +183,46 @@ Semua endpoint di bawah ini diproteksi middleware `RequirePlatformAdmin()` (`rol
 
 ---
 
+## 11. Kontrak Implementasi Backend (29 Des 2026)
+
+### Konvensi Umum
+- Semua endpoint `/api/v1/*` kecuali `login`, `pair`, `refresh` memerlukan header `Authorization: Bearer <access_token>`.
+- Error body selalu JSON `{"error":"pesan"}`. Status: `400` validasi/body JSON, `401` auth/token tidak valid, `403` role/device tidak diizinkan, `404` resource tidak ditemukan atau bukan milik tenant, `409` konflik idempotency/target pairing, `410` kode pairing tidak valid/kedaluwarsa/sudah dipakai, `429` rate limit (`Retry-After: 1`), `500` tanpa detail internal.
+- `access_token` JWT HS256 berlaku 1 jam (default) dan bersifat stateless; `refresh_token` opaque berlaku 7 hari (default), dirotasi sekali pakai, dan disimpan sebagai hash SHA-256. Logout/revoke mencabut refresh session; access token lama tetap valid sampai `exp` karena verifikasi JWT tidak membaca DB.
+- Profil `user` berisi `id`, `role`, `full_name`, `email`, `tenant_id`, `outlet_id`, `device_id`. `AuthResponse` berisi `access_token`, `refresh_token`, `token_type` (`Bearer`), `expires_in`, `refresh_expires_in`, `user`.
+- Rate limit in-memory per instance: login (`IP + email ternormalisasi`) 10/menit, pair (`IP`) 10/menit, refresh (`IP + fingerprint token`) 30/menit, PIN (`device + user`) 10/menit, buat kode pairing (`user + IP`) 10/menit, checkout (`device`) 120/menit.
+
+### Auth & Pairing
+- `POST /api/v1/auth/login` — body `{email, password}`; sukses `200` → `AuthResponse` untuk `OWNER` atau `PLATFORM_ADMIN` aktif. Email dinormalisasi lowercase+trim. Kredensial salah/role lain/tenant nonaktif → `401 {"error":"Invalid email or password"}`.
+- `POST /api/v1/auth/pair` — body `{code, device_name, device_model?, android_version?}`; `device_name` wajib (maks 150), `device_model` maks 150, `android_version` maks 32. Kode 12 karakter Crockford Base32, tahan tanda hubung/spasi dan normalisasi `I/L→1`, `O→0`. Sukses `201` → field `AuthResponse` + `device:{id, device_code, device_name, device_model?, android_version?, device_token}`. Klaim atomik dalam satu `pgx.Tx`; device/session lama kasir yang sama di-revoke. Kode salah/kedaluwarsa/terpakai → `410`; target kasir/outlet tidak eligible → `409`.
+- `POST /api/v1/auth/refresh` — body `{refresh_token}`; sukses `200` → `AuthResponse` dengan refresh token baru (rotasi di baris session yang sama). Token kosong → `400`; token tidak valid/kedaluwarsa/dicabut → `401`.
+- `POST /api/v1/auth/logout` — perlu auth; mencabut refresh session milik `sid` dan mencatat audit; sukses `204` tanpa body.
+- `GET /api/v1/auth/me` — perlu auth; sukses `200` → profil `user` + `device` (objek device atau `null`). User nonaktif, role/tenant tidak cocok, atau device nonaktif → `401`.
+- `POST /api/v1/auth/pin/verify` — role `CASHIER` + device; body `{pin}` 4–8 digit; sukses `200 {"valid":true}`; PIN salah → `401 {"error":"Invalid PIN"}`; PIN belum diatur → `409`; format salah → `400`.
+- `POST /api/v1/devices/pairing-codes` — role `OWNER` atau `PLATFORM_ADMIN`; body `{cashier_user_id, outlet_id, expires_in_minutes?}`; default TTL 15 menit, maksimum 60 menit, maksimum 5 kode aktif per kasir. Sukses `201` → `{id, tenant_id, outlet_id, cashier_user_id, code, expires_at}`; `code` plaintext hanya dikembalikan sekali dan disimpan sebagai HMAC-SHA-256 dengan `PAIRING_CODE_PEPPER`. Target tidak ditemukan/bukan tenant Owner → `404`; kode aktif berlebih → `409`.
+
+### Catalog
+- Role yang diizinkan: `CASHIER`, `OWNER`; `PLATFORM_ADMIN` → `403`.
+- `GET /api/v1/catalog` → `200 {categories:[...], products:[...], discount_presets:[...]}` hanya yang aktif; kategori urut `sort_order, name`, produk urut `sort_order kategori, name`.
+- `GET /api/v1/categories` → `200 {categories:[...]}`.
+- `GET /api/v1/products?category_id=&q=&is_active=` → `200 {products:[...]}`. Default hanya produk aktif. `is_active=false` hanya untuk `OWNER`; `CASHIER` → `403`. `q` maks 100 karakter; UUID/bool tidak valid → `400`. Produk berisi `id`, `category_id`, `category_name`, `sku`, `name`, `price`, `image_url`, `is_active`, `version`.
+- `GET /api/v1/products/:id` → `200` detail produk; `CASHIER` meminta produk nonaktif atau produk tenant lain → `404`; `OWNER` dapat melihat produk nonaktif tenantnya.
+- `GET /api/v1/discount-presets` → `200 {discount_presets:[...]}` hanya aktif; field `id`, `name`, `discount_type` (`PERCENT`/`FIXED`), `value`, `is_active`.
+
+### Transactions
+- `POST /api/v1/transactions` — khusus `CASHIER` dengan device aktif.
+  - Body: `id` (UUIDv7), `order_type` (`DINE_IN`/`TAKEAWAY`), `items:[{product_id, quantity}]` (1–100 item unik, quantity 1–1000), `discount_preset_id?` (UUID aktif milik tenant), `payment:{method:"CASH", received_amount}` (`received_amount` wajib ≥ 0), `context?` `{wifi_ssid? (maks 128), latitude?, longitude?, location_status?}`.
+  - Server mengabaikan harga dari client: mengambil harga/kategori/nama produk aktif, menghitung `line_total`, `gross_amount`, `discount_amount` (`PERCENT` floored atau `FIXED` capped pada gross), `net_amount = gross - discount`, `change_amount = received - net`, dan snapshot item. `context.location_status` default `UNAVAILABLE`; koordinat harus berpasangan, finite, dalam rentang, dan berstatus `AVAILABLE`; status valid `AVAILABLE`/`DENIED`/`UNAVAILABLE`.
+  - Sukses transaksi baru → `201 {transaction, replayed:false}`. Replay identik (cashier, outlet, device, order_type, discount_preset_id, himpunan product_id+quantity, method, received_amount) → `200 {transaction, replayed:true}` dengan snapshot lama. ID sama tapi isi berbeda → `409`. Underpayment, produk/diskon tidak valid, validasi lain → `400`.
+  - Objek `transaction` berisi `id`, `outlet_id`, `cashier_id`, `device_id`, `receipt_number` (`TRX-` + 32 hex), `order_type`, `status`, `gross_amount`, `discount_preset_id`, `discount_name`, `discount_amount`, `net_amount`, `origin` (`ONLINE`), `offline_flag` (`NONE`), `created_at_device`, `received_at_server`, `device_name`, `created_ip_device`, `sync_request_ip`, `wifi_ssid`, `latitude`, `longitude`, `location_status`, `created_at`, `updated_at`, `items:[...]`, `payments:[...]`, `void_requests:[...]`. Item berisi snapshot `product_id`, `product_name`, `category_name`, `unit_price`, `quantity`, `line_total`; payment berisi `method`, `amount`, `received_amount`, `change_amount`, `status`.
+  - Belum ada di Fase 1: field harga dari client, QRIS, void, dan sync push.
+- `GET /api/v1/transactions` — `CASHIER` hanya transaksi miliknya; `OWNER` seluruh transaksi tenant. Filter query: `outlet_id` (UUID), `cashier_id` (UUID; diabaikan untuk `CASHIER`), `status` (`COMPLETED`/`VOID_PENDING`/`VOID`), `method` (`CASH`/`QRIS`), `offline_flag` (`NONE`/`AFTER_DEACTIVATION`), `q` (maks 100, pencarian `receipt_number`), `from`/`to` (RFC3339, dibandingkan ke `created_at_device`), `limit` (default 20, 1–100), `cursor`. Cursor opaque base64url berisi `unix_microseconds:uuid` untuk keyset pagination `(created_at_device DESC, id DESC)`. Respons `200 {items:[{id, outlet_id, cashier_id, device_id, receipt_number, order_type, status, gross_amount, discount_amount, net_amount, origin, offline_flag, created_at_device, received_at_server}], next_cursor?}`. Nilai filter invalid → `400`.
+- `GET /api/v1/transactions/:id` — `CASHIER` hanya transaksi miliknya (jika bukan miliknya → `404`); `OWNER` hanya dalam tenantnya; detail memuat objek lengkap di atas termasuk item snapshot, payment, konteks perangkat/lokasi, dan void request. UUID invalid → `400`.
+
+---
+
 ## Ringkasan Jumlah Endpoint
+- **Sudah diimplementasikan (29 Des 2026):** 18 endpoint = 3 system/static + 7 auth/pairing + 5 catalog GET + 3 transactions.
 - **Fase 1 (Kasir Jalan End-to-End):** 11 endpoint.
 - **Fase 2 (Auth, Pairing, Void & Audit):** 16 endpoint.
 - **Fase 3 (Offline-First Sync Engine):** 3 endpoint.

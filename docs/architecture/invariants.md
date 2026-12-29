@@ -6,15 +6,15 @@ Dokumen ini mendefinisikan aturan teknis (invariants) yang harus selalu benar di
 
 Checkout Atomik: Penyimpanan transactions, transaction_items, payments, dan audit_logs dalam 1 transaksi POS wajib dibungkus satu database transaction (pgx.Tx). Jika satu langkah gagal, seluruhnya di-rollback.
 
-Penggunaan Kode Pairing Sekali Pakai: Klaim device_pairing_codes harus memakai atomic conditional update di dalam pgx.Tx:
+Penggunaan Kode Pairing Sekali Pakai: Klaim device_pairing_codes harus memakai atomic conditional update berdasarkan hash kode di dalam pgx.Tx:
 
 UPDATE device_pairing_codes
-SET used_at = NOW(), used_by_device_id = $2
-WHERE id = $1 AND used_at IS NULL AND expires_at > NOW()
-RETURNING id;
+SET used_at = NOW()
+WHERE code_hash = $1 AND used_at IS NULL AND expires_at > NOW()
+RETURNING id, tenant_id, outlet_id, cashier_user_id;
 
 
-Jika tidak ada baris yang kembali, kembalikan 409 Conflict / 410 Gone.
+Jika tidak ada baris yang kembali, kembalikan 410 Gone (kode tidak valid/kedaluwarsa/sudah dipakai). Setelah klaim berhasil, dalam transaksi yang sama: lock kasir (`FOR UPDATE`), revoke device + refresh session lama kasir, buat device baru, ikat `used_by_device_id`, invalidasi kode aktif kasir lain, buat refresh session baru, catat audit, lalu commit. Jika target kasir/outlet tidak eligible, rollback seluruh transaksi dan kembalikan 409 Conflict.
 
 Approval / Rejection Void: Perubahan status void_requests wajib atomik:
 
@@ -28,9 +28,11 @@ Lalu update transactions.status menjadi VOID (jika APPROVED) atau kembali ke COM
 
 1 Tablet Aktif per Kasir: Dijaga di level PostgreSQL oleh partial unique index uq_devices_active_cashier. Saat pairing tablet baru untuk kasir yang sama, revoke tablet lama terlebih dahulu dalam satu pgx.Tx sebelum insert tablet baru.
 
-Double-submit UI: Tombol Checkout, Konfirmasi Pembayaran, dan Approve Void harus di-disable selama request berjalan (isProcessing) dan backend tetap aman berkat idempotency key.
+Checkout Online Idempotent (Fase 1): `POST /api/v1/transactions` memvalidasi id UUIDv7, lalu memeriksa transaksi existing tenant-scoped sebelum validasi master data. Jika ada, bandingkan cashier/outlet/device, order type, discount preset, himpunan `product_id + quantity`, method, dan `received_amount`; identik → `200` replay snapshot lama, berbeda → `409`. Jika belum ada, jalankan satu `pgx.Tx`: validasi device aktif milik auth context, ambil produk aktif + kategori aktif + diskon preset tenant, hitung snapshot harga di server, `INSERT ... ON CONFLICT (id) DO NOTHING`, insert item snapshot + payment + audit, baca ulang detail, commit. Jika insert mengembalikan 0 (balapan request), rollback lalu resolve existing menjadi replay/conflict. Harga, status, dan field kepemilikan tidak pernah dipercaya dari body client.
 
-Wajib go test -race ./...: Setiap package Go yang menyentuh state bersama (SSE hub, cache, worker) wajib lulus race detector.
+Double-submit UI: Tombol Checkout, Konfirmasi Pembayaran, dan Approve Void harus di-disable selama request berjalan (isProcessing) dan backend tetap aman berkat idempotency key. Refresh token juga wajib single-use: rotasi memakai satu UPDATE atomik pada `token_hash` lama; request paralel dengan token lama harus menerima `401` setelah satu pemenang berhasil.
+
+Wajib go test -race ./...: Setiap package Go yang menyentuh state bersama (rate limiter, SSE hub, cache, worker) wajib lulus race detector. Di Windows, pastikan toolchain `gcc` (mis. `C:\msys64\ucrt64\bin`) ada di `PATH` saat menjalankan `-race`.
 
 2. Idempotency & Offline-First Sync
 
@@ -92,9 +94,9 @@ Pisahkan created_ip_device (IP saat transaksi dibuat) dan sync_request_ip / clie
 
 Secrets & Hashing:
 
-Password, PIN kasir, refresh token, pairing code, dan device token hanya disimpan dalam bentuk hash (bcrypt / SHA-256 + salt kuat untuk token acak berentropi tinggi).
+Password dan PIN kasir disimpan bcrypt. Refresh token, device token, dan token opaque lain (256-bit acak dari `crypto/rand`) disimpan SHA-256 hex; plaintext hanya dikembalikan sekali di respons. Kode pairing 12 karakter Crockford Base32 disimpan HMAC-SHA-256 dengan `PAIRING_CODE_PEPPER` (wajib ≥ 32 karakter, terpisah dari `JWT_SECRET`); plaintext hanya dikembalikan sekali saat pembuatan kode. Login email tidak dikenal tetap menjalankan bcrypt terhadap dummy hash.
 
-Access token JWT berumur 1 jam, refresh token 7 hari dengan rotasi & revocation di tabel refresh_sessions.
+Access token JWT HS256 berumur 1 jam dengan `iss`/`aud` terverifikasi dan refresh token 7 hari dengan rotasi & revocation di tabel refresh_sessions. Verifikasi access token di middleware bersifat stateless (tanpa query DB); konsekuensinya access token yang sudah terbit tetap valid sampai `exp` meskipun refresh session sudah dicabut. Endpoint yang memeriksa status device/user terkini (`/auth/me`, refresh, checkout) wajib membaca DB.
 
 Android menyimpan device token & kunci kriptografi di Android Keystore.
 
@@ -119,3 +121,5 @@ Sebelum perubahan di-merge, periksa:
 [ ] Ada logic bisnis yang secara tidak sengaja memperkenalkan open bill, table, shift, atau Manager role?
 
 [ ] Apakah go test -race ./... dan sqlc generate berjalan bersih?
+
+Status verifikasi backend per 29 Desember 2026: `sqlc generate`, `go vet ./...`, `go test ./...`, `go test -race ./...`, `govulncheck ./...`, dan `go build ./...` lulus. E2E API manual + uji konkurensi (pairing, checkout, refresh) lulus terhadap PostgreSQL lokal. Gap yang masih terbuka: belum ada integration test otomatis lintas tenant di repo (saat ini baru diuji manual dengan satu tenant seed), dan `/auth/password`, void, sync, serta client Android/Web belum diimplementasikan.
