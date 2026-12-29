@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kasir.sotopos.data.local.dao.CatalogDao
 import com.kasir.sotopos.data.local.dao.TransactionDao
+import com.kasir.sotopos.data.sync.SyncScheduler
 import com.kasir.sotopos.domain.usecase.CartLineInput
 import com.kasir.sotopos.domain.usecase.SubmitCheckoutUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,6 +20,7 @@ class CashierViewModel @Inject constructor(
     catalogDao: CatalogDao,
     transactionDao: TransactionDao,
     private val submitCheckout: SubmitCheckoutUseCase,
+    private val syncScheduler: SyncScheduler
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CashierUiState())
@@ -40,6 +42,8 @@ class CashierViewModel @Inject constructor(
                 _uiState.update { it.copy(pendingSyncCount = count) }
             }
         }
+        syncScheduler.enqueueImmediateSync()
+        syncScheduler.schedulePeriodicSync()
     }
 
     fun onSelectCategory(categoryId: String?) {
@@ -119,6 +123,7 @@ class CashierViewModel @Inject constructor(
                         lastSuccess = result,
                     )
                 }
+                syncScheduler.enqueueImmediateSync()
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(isSubmitting = false, errorMessage = err.message ?: "Gagal menyimpan transaksi.")
