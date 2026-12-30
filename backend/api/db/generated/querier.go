@@ -16,16 +16,22 @@ type Querier interface {
 	CreateDevice(ctx context.Context, arg CreateDeviceParams) (uuid.UUID, error)
 	CreatePairingCode(ctx context.Context, arg CreatePairingCodeParams) (CreatePairingCodeRow, error)
 	CreateRefreshSession(ctx context.Context, arg CreateRefreshSessionParams) error
+	CreateVoidRequest(ctx context.Context, arg CreateVoidRequestParams) (CreateVoidRequestRow, error)
+	DeactivateCashier(ctx context.Context, arg DeactivateCashierParams) (DeactivateCashierRow, error)
 	GetDeviceByID(ctx context.Context, id uuid.UUID) (GetDeviceByIDRow, error)
 	GetDiscountPresetForCheckout(ctx context.Context, arg GetDiscountPresetForCheckoutParams) (GetDiscountPresetForCheckoutRow, error)
 	GetLastSyncBatch(ctx context.Context, arg GetLastSyncBatchParams) (GetLastSyncBatchRow, error)
 	GetPairingTarget(ctx context.Context, arg GetPairingTargetParams) (GetPairingTargetRow, error)
 	GetProductByID(ctx context.Context, arg GetProductByIDParams) (GetProductByIDRow, error)
+	GetTenantAuditLogByID(ctx context.Context, arg GetTenantAuditLogByIDParams) (GetTenantAuditLogByIDRow, error)
 	GetTenantByID(ctx context.Context, id uuid.UUID) (GetTenantByIDRow, error)
 	GetTransactionDetail(ctx context.Context, arg GetTransactionDetailParams) (GetTransactionDetailRow, error)
+	GetTransactionForVoid(ctx context.Context, arg GetTransactionForVoidParams) (GetTransactionForVoidRow, error)
 	GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
 	GetUserPinHashByID(ctx context.Context, arg GetUserPinHashByIDParams) (string, error)
+	GetVoidRequestByID(ctx context.Context, arg GetVoidRequestByIDParams) (GetVoidRequestByIDRow, error)
+	GetVoidRequestForUpdate(ctx context.Context, arg GetVoidRequestForUpdateParams) (GetVoidRequestForUpdateRow, error)
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
 	InsertOfflineAuditLogIfAbsent(ctx context.Context, arg InsertOfflineAuditLogIfAbsentParams) (int64, error)
 	// SotoPOS Fase 3 — SQLC Queries for Offline-First Sync Engine
@@ -52,18 +58,25 @@ type Querier interface {
 	ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error)
 	ListProductsForCheckout(ctx context.Context, arg ListProductsForCheckoutParams) ([]ListProductsForCheckoutRow, error)
 	ListProductsSince(ctx context.Context, arg ListProductsSinceParams) ([]ListProductsSinceRow, error)
+	ListTenantAuditLogs(ctx context.Context, arg ListTenantAuditLogsParams) ([]ListTenantAuditLogsRow, error)
 	ListTransactionItemsByTransactionID(ctx context.Context, arg ListTransactionItemsByTransactionIDParams) ([]ListTransactionItemsByTransactionIDRow, error)
 	ListTransactions(ctx context.Context, arg ListTransactionsParams) ([]ListTransactionsRow, error)
+	ListVoidRequests(ctx context.Context, arg ListVoidRequestsParams) ([]ListVoidRequestsRow, error)
 	ListVoidRequestsByTransactionID(ctx context.Context, arg ListVoidRequestsByTransactionIDParams) ([]ListVoidRequestsByTransactionIDRow, error)
 	ListVoidUpdatesSince(ctx context.Context, arg ListVoidUpdatesSinceParams) ([]ListVoidUpdatesSinceRow, error)
 	LockCashierForPairing(ctx context.Context, arg LockCashierForPairingParams) (LockCashierForPairingRow, error)
 	NotifyOwnersFlaggedTx(ctx context.Context, arg NotifyOwnersFlaggedTxParams) error
+	ReviewVoidRequest(ctx context.Context, arg ReviewVoidRequestParams) (ReviewVoidRequestRow, error)
 	RevokeActiveDevicesForCashier(ctx context.Context, cashierUserID uuid.UUID) (int64, error)
+	RevokeDevice(ctx context.Context, arg RevokeDeviceParams) (RevokeDeviceRow, error)
+	RevokeDeviceRefreshSessions(ctx context.Context, deviceID uuid.NullUUID) (int64, error)
 	RevokeDeviceSessionsForCashier(ctx context.Context, cashierUserID uuid.UUID) (int64, error)
 	RevokeRefreshSessionBySID(ctx context.Context, arg RevokeRefreshSessionBySIDParams) (int64, error)
+	RevokeUserRefreshSessions(ctx context.Context, userID uuid.UUID) (int64, error)
 	RotateRefreshSession(ctx context.Context, arg RotateRefreshSessionParams) (RotateRefreshSessionRow, error)
 	SetPairingCodeDevice(ctx context.Context, arg SetPairingCodeDeviceParams) (int64, error)
 	UpdateDeviceSyncMeta(ctx context.Context, arg UpdateDeviceSyncMetaParams) error
+	UpdateTransactionStatus(ctx context.Context, arg UpdateTransactionStatusParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

@@ -13,6 +13,96 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getTenantAuditLogByID = `-- name: GetTenantAuditLogByID :one
+SELECT
+    id,
+    tenant_id,
+    outlet_id,
+    actor_user_id,
+    device_id,
+    COALESCE(device_name, '')::text AS device_name,
+    action,
+    entity_type,
+    entity_id,
+    before_data,
+    after_data,
+    COALESCE(reason, '')::text AS reason,
+    COALESCE(host(client_ip), '')::text AS client_ip,
+    COALESCE(host(device_ip), '')::text AS device_ip,
+    COALESCE(wifi_ssid, '')::text AS wifi_ssid,
+    latitude,
+    longitude,
+    location_status::text AS location_status,
+    origin::text AS origin,
+    correlation_id,
+    created_at_device,
+    received_at_server
+FROM audit_logs
+WHERE id = $1
+  AND tenant_id = $2
+LIMIT 1
+`
+
+type GetTenantAuditLogByIDParams struct {
+	ID       uuid.UUID     `json:"id"`
+	TenantID uuid.NullUUID `json:"tenant_id"`
+}
+
+type GetTenantAuditLogByIDRow struct {
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.NullUUID      `json:"tenant_id"`
+	OutletID         uuid.NullUUID      `json:"outlet_id"`
+	ActorUserID      uuid.NullUUID      `json:"actor_user_id"`
+	DeviceID         uuid.NullUUID      `json:"device_id"`
+	DeviceName       string             `json:"device_name"`
+	Action           string             `json:"action"`
+	EntityType       string             `json:"entity_type"`
+	EntityID         uuid.NullUUID      `json:"entity_id"`
+	BeforeData       []byte             `json:"before_data"`
+	AfterData        []byte             `json:"after_data"`
+	Reason           string             `json:"reason"`
+	ClientIp         string             `json:"client_ip"`
+	DeviceIp         string             `json:"device_ip"`
+	WifiSsid         string             `json:"wifi_ssid"`
+	Latitude         pgtype.Float8      `json:"latitude"`
+	Longitude        pgtype.Float8      `json:"longitude"`
+	LocationStatus   string             `json:"location_status"`
+	Origin           string             `json:"origin"`
+	CorrelationID    uuid.NullUUID      `json:"correlation_id"`
+	CreatedAtDevice  *time.Time         `json:"created_at_device"`
+	ReceivedAtServer pgtype.Timestamptz `json:"received_at_server"`
+}
+
+func (q *Queries) GetTenantAuditLogByID(ctx context.Context, arg GetTenantAuditLogByIDParams) (GetTenantAuditLogByIDRow, error) {
+	row := q.db.QueryRow(ctx, getTenantAuditLogByID, arg.ID, arg.TenantID)
+	var i GetTenantAuditLogByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OutletID,
+		&i.ActorUserID,
+		&i.DeviceID,
+		&i.DeviceName,
+		&i.Action,
+		&i.EntityType,
+		&i.EntityID,
+		&i.BeforeData,
+		&i.AfterData,
+		&i.Reason,
+		&i.ClientIp,
+		&i.DeviceIp,
+		&i.WifiSsid,
+		&i.Latitude,
+		&i.Longitude,
+		&i.LocationStatus,
+		&i.Origin,
+		&i.CorrelationID,
+		&i.CreatedAtDevice,
+		&i.ReceivedAtServer,
+	)
+	return i, err
+}
+
 const insertAuditLog = `-- name: InsertAuditLog :exec
 INSERT INTO audit_logs (
     tenant_id,
@@ -95,4 +185,110 @@ func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) 
 		arg.CreatedAtDevice,
 	)
 	return err
+}
+
+const listTenantAuditLogs = `-- name: ListTenantAuditLogs :many
+SELECT
+    id,
+    tenant_id,
+    outlet_id,
+    actor_user_id,
+    device_id,
+    COALESCE(device_name, '')::text AS device_name,
+    action,
+    entity_type,
+    entity_id,
+    COALESCE(reason, '')::text AS reason,
+    COALESCE(host(client_ip), '')::text AS client_ip,
+    origin::text AS origin,
+    created_at_device,
+    received_at_server
+FROM audit_logs
+WHERE tenant_id = $1
+  AND ($2::text IS NULL OR action = $2::text)
+  AND ($3::uuid IS NULL OR actor_user_id = $3::uuid)
+  AND ($4::uuid IS NULL OR device_id = $4::uuid)
+  AND ($5::text IS NULL OR entity_type = $5::text)
+  AND ($6::text IS NULL OR origin = $6::text::audit_origin)
+  AND ($7::timestamptz IS NULL OR received_at_server >= $7::timestamptz)
+  AND ($8::timestamptz IS NULL OR received_at_server <= $8::timestamptz)
+ORDER BY received_at_server DESC, id DESC
+LIMIT $9
+OFFSET $10
+`
+
+type ListTenantAuditLogsParams struct {
+	TenantID    uuid.NullUUID `json:"tenant_id"`
+	Action      pgtype.Text   `json:"action"`
+	ActorUserID uuid.NullUUID `json:"actor_user_id"`
+	DeviceID    uuid.NullUUID `json:"device_id"`
+	EntityType  pgtype.Text   `json:"entity_type"`
+	Origin      pgtype.Text   `json:"origin"`
+	FromTime    *time.Time    `json:"from_time"`
+	ToTime      *time.Time    `json:"to_time"`
+	LimitCount  int32         `json:"limit_count"`
+	OffsetCount int32         `json:"offset_count"`
+}
+
+type ListTenantAuditLogsRow struct {
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.NullUUID      `json:"tenant_id"`
+	OutletID         uuid.NullUUID      `json:"outlet_id"`
+	ActorUserID      uuid.NullUUID      `json:"actor_user_id"`
+	DeviceID         uuid.NullUUID      `json:"device_id"`
+	DeviceName       string             `json:"device_name"`
+	Action           string             `json:"action"`
+	EntityType       string             `json:"entity_type"`
+	EntityID         uuid.NullUUID      `json:"entity_id"`
+	Reason           string             `json:"reason"`
+	ClientIp         string             `json:"client_ip"`
+	Origin           string             `json:"origin"`
+	CreatedAtDevice  *time.Time         `json:"created_at_device"`
+	ReceivedAtServer pgtype.Timestamptz `json:"received_at_server"`
+}
+
+func (q *Queries) ListTenantAuditLogs(ctx context.Context, arg ListTenantAuditLogsParams) ([]ListTenantAuditLogsRow, error) {
+	rows, err := q.db.Query(ctx, listTenantAuditLogs,
+		arg.TenantID,
+		arg.Action,
+		arg.ActorUserID,
+		arg.DeviceID,
+		arg.EntityType,
+		arg.Origin,
+		arg.FromTime,
+		arg.ToTime,
+		arg.LimitCount,
+		arg.OffsetCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantAuditLogsRow{}
+	for rows.Next() {
+		var i ListTenantAuditLogsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.OutletID,
+			&i.ActorUserID,
+			&i.DeviceID,
+			&i.DeviceName,
+			&i.Action,
+			&i.EntityType,
+			&i.EntityID,
+			&i.Reason,
+			&i.ClientIp,
+			&i.Origin,
+			&i.CreatedAtDevice,
+			&i.ReceivedAtServer,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

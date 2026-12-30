@@ -200,6 +200,46 @@ func (q *Queries) CreateRefreshSession(ctx context.Context, arg CreateRefreshSes
 	return err
 }
 
+const deactivateCashier = `-- name: DeactivateCashier :one
+UPDATE users
+SET
+    is_active      = FALSE,
+    deactivated_at = NOW()
+WHERE id = $1
+  AND tenant_id = $2
+  AND role = 'CASHIER'
+  AND is_active = TRUE
+RETURNING id, tenant_id, full_name, role::text AS role, is_active, deactivated_at
+`
+
+type DeactivateCashierParams struct {
+	ID       uuid.UUID     `json:"id"`
+	TenantID uuid.NullUUID `json:"tenant_id"`
+}
+
+type DeactivateCashierRow struct {
+	ID            uuid.UUID     `json:"id"`
+	TenantID      uuid.NullUUID `json:"tenant_id"`
+	FullName      string        `json:"full_name"`
+	Role          string        `json:"role"`
+	IsActive      bool          `json:"is_active"`
+	DeactivatedAt *time.Time    `json:"deactivated_at"`
+}
+
+func (q *Queries) DeactivateCashier(ctx context.Context, arg DeactivateCashierParams) (DeactivateCashierRow, error) {
+	row := q.db.QueryRow(ctx, deactivateCashier, arg.ID, arg.TenantID)
+	var i DeactivateCashierRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.FullName,
+		&i.Role,
+		&i.IsActive,
+		&i.DeactivatedAt,
+	)
+	return i, err
+}
+
 const getDeviceByID = `-- name: GetDeviceByID :one
 SELECT
     id,
@@ -532,6 +572,64 @@ func (q *Queries) RevokeActiveDevicesForCashier(ctx context.Context, cashierUser
 	return result.RowsAffected(), nil
 }
 
+const revokeDevice = `-- name: RevokeDevice :one
+UPDATE devices
+SET
+    is_active  = FALSE,
+    revoked_at = NOW()
+WHERE id = $1
+  AND tenant_id = $2
+  AND is_active = TRUE
+RETURNING id, tenant_id, outlet_id, cashier_user_id, device_code, device_name, is_active, revoked_at
+`
+
+type RevokeDeviceParams struct {
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+}
+
+type RevokeDeviceRow struct {
+	ID            uuid.UUID  `json:"id"`
+	TenantID      uuid.UUID  `json:"tenant_id"`
+	OutletID      uuid.UUID  `json:"outlet_id"`
+	CashierUserID uuid.UUID  `json:"cashier_user_id"`
+	DeviceCode    string     `json:"device_code"`
+	DeviceName    string     `json:"device_name"`
+	IsActive      bool       `json:"is_active"`
+	RevokedAt     *time.Time `json:"revoked_at"`
+}
+
+func (q *Queries) RevokeDevice(ctx context.Context, arg RevokeDeviceParams) (RevokeDeviceRow, error) {
+	row := q.db.QueryRow(ctx, revokeDevice, arg.ID, arg.TenantID)
+	var i RevokeDeviceRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OutletID,
+		&i.CashierUserID,
+		&i.DeviceCode,
+		&i.DeviceName,
+		&i.IsActive,
+		&i.RevokedAt,
+	)
+	return i, err
+}
+
+const revokeDeviceRefreshSessions = `-- name: RevokeDeviceRefreshSessions :execrows
+UPDATE refresh_sessions
+SET revoked_at = NOW()
+WHERE device_id = $1
+  AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeDeviceRefreshSessions(ctx context.Context, deviceID uuid.NullUUID) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeDeviceRefreshSessions, deviceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokeDeviceSessionsForCashier = `-- name: RevokeDeviceSessionsForCashier :execrows
 UPDATE refresh_sessions
 SET revoked_at = NOW()
@@ -564,6 +662,21 @@ type RevokeRefreshSessionBySIDParams struct {
 
 func (q *Queries) RevokeRefreshSessionBySID(ctx context.Context, arg RevokeRefreshSessionBySIDParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeRefreshSessionBySID, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeUserRefreshSessions = `-- name: RevokeUserRefreshSessions :execrows
+UPDATE refresh_sessions
+SET revoked_at = NOW()
+WHERE user_id = $1
+  AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeUserRefreshSessions(ctx context.Context, userID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeUserRefreshSessions, userID)
 	if err != nil {
 		return 0, err
 	}

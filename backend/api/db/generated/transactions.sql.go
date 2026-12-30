@@ -13,6 +13,83 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createVoidRequest = `-- name: CreateVoidRequest :one
+INSERT INTO void_requests (
+    id,
+    tenant_id,
+    outlet_id,
+    transaction_id,
+    requested_by,
+    reason,
+    status,
+    requested_at
+)
+VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    'PENDING',
+    $7
+)
+RETURNING
+    id,
+    tenant_id,
+    outlet_id,
+    transaction_id,
+    requested_by,
+    reason,
+    status::text AS status,
+    requested_at
+`
+
+type CreateVoidRequestParams struct {
+	ID            uuid.UUID          `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	OutletID      uuid.UUID          `json:"outlet_id"`
+	TransactionID uuid.UUID          `json:"transaction_id"`
+	RequestedBy   uuid.UUID          `json:"requested_by"`
+	Reason        string             `json:"reason"`
+	RequestedAt   pgtype.Timestamptz `json:"requested_at"`
+}
+
+type CreateVoidRequestRow struct {
+	ID            uuid.UUID          `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	OutletID      uuid.UUID          `json:"outlet_id"`
+	TransactionID uuid.UUID          `json:"transaction_id"`
+	RequestedBy   uuid.UUID          `json:"requested_by"`
+	Reason        string             `json:"reason"`
+	Status        string             `json:"status"`
+	RequestedAt   pgtype.Timestamptz `json:"requested_at"`
+}
+
+func (q *Queries) CreateVoidRequest(ctx context.Context, arg CreateVoidRequestParams) (CreateVoidRequestRow, error) {
+	row := q.db.QueryRow(ctx, createVoidRequest,
+		arg.ID,
+		arg.TenantID,
+		arg.OutletID,
+		arg.TransactionID,
+		arg.RequestedBy,
+		arg.Reason,
+		arg.RequestedAt,
+	)
+	var i CreateVoidRequestRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OutletID,
+		&i.TransactionID,
+		&i.RequestedBy,
+		&i.Reason,
+		&i.Status,
+		&i.RequestedAt,
+	)
+	return i, err
+}
+
 const getTransactionDetail = `-- name: GetTransactionDetail :one
 SELECT
     id,
@@ -111,6 +188,188 @@ func (q *Queries) GetTransactionDetail(ctx context.Context, arg GetTransactionDe
 		&i.LocationStatus,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getTransactionForVoid = `-- name: GetTransactionForVoid :one
+SELECT
+    id,
+    tenant_id,
+    outlet_id,
+    cashier_id,
+    device_id,
+    receipt_number,
+    status::text AS status,
+    net_amount
+FROM transactions
+WHERE id = $1
+  AND tenant_id = $2
+FOR UPDATE
+`
+
+type GetTransactionForVoidParams struct {
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+}
+
+type GetTransactionForVoidRow struct {
+	ID            uuid.UUID `json:"id"`
+	TenantID      uuid.UUID `json:"tenant_id"`
+	OutletID      uuid.UUID `json:"outlet_id"`
+	CashierID     uuid.UUID `json:"cashier_id"`
+	DeviceID      uuid.UUID `json:"device_id"`
+	ReceiptNumber string    `json:"receipt_number"`
+	Status        string    `json:"status"`
+	NetAmount     int64     `json:"net_amount"`
+}
+
+func (q *Queries) GetTransactionForVoid(ctx context.Context, arg GetTransactionForVoidParams) (GetTransactionForVoidRow, error) {
+	row := q.db.QueryRow(ctx, getTransactionForVoid, arg.ID, arg.TenantID)
+	var i GetTransactionForVoidRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OutletID,
+		&i.CashierID,
+		&i.DeviceID,
+		&i.ReceiptNumber,
+		&i.Status,
+		&i.NetAmount,
+	)
+	return i, err
+}
+
+const getVoidRequestByID = `-- name: GetVoidRequestByID :one
+SELECT
+    vr.id,
+    vr.tenant_id,
+    vr.outlet_id,
+    vr.transaction_id,
+    vr.requested_by,
+    vr.reason,
+    vr.status::text AS status,
+    vr.reviewed_by,
+    COALESCE(vr.review_note, '')::text AS review_note,
+    vr.requested_at,
+    vr.reviewed_at,
+    t.receipt_number,
+    t.order_type::text AS order_type,
+    t.gross_amount,
+    t.discount_amount,
+    t.net_amount,
+    t.status::text AS transaction_status,
+    t.created_at_device,
+    COALESCE(t.device_name, '')::text AS device_name,
+    u.full_name AS requested_by_name
+FROM void_requests vr
+JOIN transactions t ON t.id = vr.transaction_id
+JOIN users u ON u.id = vr.requested_by
+WHERE vr.id = $1
+  AND vr.tenant_id = $2
+LIMIT 1
+`
+
+type GetVoidRequestByIDParams struct {
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+}
+
+type GetVoidRequestByIDRow struct {
+	ID                uuid.UUID          `json:"id"`
+	TenantID          uuid.UUID          `json:"tenant_id"`
+	OutletID          uuid.UUID          `json:"outlet_id"`
+	TransactionID     uuid.UUID          `json:"transaction_id"`
+	RequestedBy       uuid.UUID          `json:"requested_by"`
+	Reason            string             `json:"reason"`
+	Status            string             `json:"status"`
+	ReviewedBy        uuid.NullUUID      `json:"reviewed_by"`
+	ReviewNote        string             `json:"review_note"`
+	RequestedAt       pgtype.Timestamptz `json:"requested_at"`
+	ReviewedAt        *time.Time         `json:"reviewed_at"`
+	ReceiptNumber     string             `json:"receipt_number"`
+	OrderType         string             `json:"order_type"`
+	GrossAmount       int64              `json:"gross_amount"`
+	DiscountAmount    int64              `json:"discount_amount"`
+	NetAmount         int64              `json:"net_amount"`
+	TransactionStatus string             `json:"transaction_status"`
+	CreatedAtDevice   pgtype.Timestamptz `json:"created_at_device"`
+	DeviceName        string             `json:"device_name"`
+	RequestedByName   string             `json:"requested_by_name"`
+}
+
+func (q *Queries) GetVoidRequestByID(ctx context.Context, arg GetVoidRequestByIDParams) (GetVoidRequestByIDRow, error) {
+	row := q.db.QueryRow(ctx, getVoidRequestByID, arg.ID, arg.TenantID)
+	var i GetVoidRequestByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OutletID,
+		&i.TransactionID,
+		&i.RequestedBy,
+		&i.Reason,
+		&i.Status,
+		&i.ReviewedBy,
+		&i.ReviewNote,
+		&i.RequestedAt,
+		&i.ReviewedAt,
+		&i.ReceiptNumber,
+		&i.OrderType,
+		&i.GrossAmount,
+		&i.DiscountAmount,
+		&i.NetAmount,
+		&i.TransactionStatus,
+		&i.CreatedAtDevice,
+		&i.DeviceName,
+		&i.RequestedByName,
+	)
+	return i, err
+}
+
+const getVoidRequestForUpdate = `-- name: GetVoidRequestForUpdate :one
+SELECT
+    id,
+    tenant_id,
+    outlet_id,
+    transaction_id,
+    requested_by,
+    reason,
+    status::text AS status,
+    requested_at
+FROM void_requests
+WHERE id = $1
+  AND tenant_id = $2
+FOR UPDATE
+`
+
+type GetVoidRequestForUpdateParams struct {
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+}
+
+type GetVoidRequestForUpdateRow struct {
+	ID            uuid.UUID          `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	OutletID      uuid.UUID          `json:"outlet_id"`
+	TransactionID uuid.UUID          `json:"transaction_id"`
+	RequestedBy   uuid.UUID          `json:"requested_by"`
+	Reason        string             `json:"reason"`
+	Status        string             `json:"status"`
+	RequestedAt   pgtype.Timestamptz `json:"requested_at"`
+}
+
+func (q *Queries) GetVoidRequestForUpdate(ctx context.Context, arg GetVoidRequestForUpdateParams) (GetVoidRequestForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getVoidRequestForUpdate, arg.ID, arg.TenantID)
+	var i GetVoidRequestForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OutletID,
+		&i.TransactionID,
+		&i.RequestedBy,
+		&i.Reason,
+		&i.Status,
+		&i.RequestedAt,
 	)
 	return i, err
 }
@@ -574,6 +833,99 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 	return items, nil
 }
 
+const listVoidRequests = `-- name: ListVoidRequests :many
+SELECT
+    vr.id,
+    vr.tenant_id,
+    vr.outlet_id,
+    vr.transaction_id,
+    vr.requested_by,
+    vr.reason,
+    vr.status::text AS status,
+    vr.reviewed_by,
+    COALESCE(vr.review_note, '')::text AS review_note,
+    vr.requested_at,
+    vr.reviewed_at,
+    t.receipt_number,
+    t.net_amount,
+    t.status::text AS transaction_status,
+    u.full_name AS requested_by_name
+FROM void_requests vr
+JOIN transactions t ON t.id = vr.transaction_id
+JOIN users u ON u.id = vr.requested_by
+WHERE vr.tenant_id = $1
+  AND ($2::text IS NULL OR vr.status = $2::text::void_request_status)
+ORDER BY vr.requested_at DESC, vr.id DESC
+LIMIT $3
+OFFSET $4
+`
+
+type ListVoidRequestsParams struct {
+	TenantID    uuid.UUID   `json:"tenant_id"`
+	Status      pgtype.Text `json:"status"`
+	LimitCount  int32       `json:"limit_count"`
+	OffsetCount int32       `json:"offset_count"`
+}
+
+type ListVoidRequestsRow struct {
+	ID                uuid.UUID          `json:"id"`
+	TenantID          uuid.UUID          `json:"tenant_id"`
+	OutletID          uuid.UUID          `json:"outlet_id"`
+	TransactionID     uuid.UUID          `json:"transaction_id"`
+	RequestedBy       uuid.UUID          `json:"requested_by"`
+	Reason            string             `json:"reason"`
+	Status            string             `json:"status"`
+	ReviewedBy        uuid.NullUUID      `json:"reviewed_by"`
+	ReviewNote        string             `json:"review_note"`
+	RequestedAt       pgtype.Timestamptz `json:"requested_at"`
+	ReviewedAt        *time.Time         `json:"reviewed_at"`
+	ReceiptNumber     string             `json:"receipt_number"`
+	NetAmount         int64              `json:"net_amount"`
+	TransactionStatus string             `json:"transaction_status"`
+	RequestedByName   string             `json:"requested_by_name"`
+}
+
+func (q *Queries) ListVoidRequests(ctx context.Context, arg ListVoidRequestsParams) ([]ListVoidRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listVoidRequests,
+		arg.TenantID,
+		arg.Status,
+		arg.LimitCount,
+		arg.OffsetCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVoidRequestsRow{}
+	for rows.Next() {
+		var i ListVoidRequestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.OutletID,
+			&i.TransactionID,
+			&i.RequestedBy,
+			&i.Reason,
+			&i.Status,
+			&i.ReviewedBy,
+			&i.ReviewNote,
+			&i.RequestedAt,
+			&i.ReviewedAt,
+			&i.ReceiptNumber,
+			&i.NetAmount,
+			&i.TransactionStatus,
+			&i.RequestedByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVoidRequestsByTransactionID = `-- name: ListVoidRequestsByTransactionID :many
 SELECT
     id,
@@ -627,4 +979,96 @@ func (q *Queries) ListVoidRequestsByTransactionID(ctx context.Context, arg ListV
 		return nil, err
 	}
 	return items, nil
+}
+
+const reviewVoidRequest = `-- name: ReviewVoidRequest :one
+UPDATE void_requests
+SET
+    status      = $1::text::void_request_status,
+    reviewed_by = $2,
+    review_note = $3,
+    reviewed_at = NOW()
+WHERE id = $4
+  AND tenant_id = $5
+  AND status = 'PENDING'
+RETURNING
+    id,
+    tenant_id,
+    outlet_id,
+    transaction_id,
+    requested_by,
+    reason,
+    status::text AS status,
+    reviewed_by,
+    COALESCE(review_note, '')::text AS review_note,
+    requested_at,
+    reviewed_at
+`
+
+type ReviewVoidRequestParams struct {
+	Status     string        `json:"status"`
+	ReviewedBy uuid.NullUUID `json:"reviewed_by"`
+	ReviewNote pgtype.Text   `json:"review_note"`
+	ID         uuid.UUID     `json:"id"`
+	TenantID   uuid.UUID     `json:"tenant_id"`
+}
+
+type ReviewVoidRequestRow struct {
+	ID            uuid.UUID          `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	OutletID      uuid.UUID          `json:"outlet_id"`
+	TransactionID uuid.UUID          `json:"transaction_id"`
+	RequestedBy   uuid.UUID          `json:"requested_by"`
+	Reason        string             `json:"reason"`
+	Status        string             `json:"status"`
+	ReviewedBy    uuid.NullUUID      `json:"reviewed_by"`
+	ReviewNote    string             `json:"review_note"`
+	RequestedAt   pgtype.Timestamptz `json:"requested_at"`
+	ReviewedAt    *time.Time         `json:"reviewed_at"`
+}
+
+func (q *Queries) ReviewVoidRequest(ctx context.Context, arg ReviewVoidRequestParams) (ReviewVoidRequestRow, error) {
+	row := q.db.QueryRow(ctx, reviewVoidRequest,
+		arg.Status,
+		arg.ReviewedBy,
+		arg.ReviewNote,
+		arg.ID,
+		arg.TenantID,
+	)
+	var i ReviewVoidRequestRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OutletID,
+		&i.TransactionID,
+		&i.RequestedBy,
+		&i.Reason,
+		&i.Status,
+		&i.ReviewedBy,
+		&i.ReviewNote,
+		&i.RequestedAt,
+		&i.ReviewedAt,
+	)
+	return i, err
+}
+
+const updateTransactionStatus = `-- name: UpdateTransactionStatus :execrows
+UPDATE transactions
+SET status = $1::text::transaction_status
+WHERE id = $2
+  AND tenant_id = $3
+`
+
+type UpdateTransactionStatusParams struct {
+	Status   string    `json:"status"`
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+}
+
+func (q *Queries) UpdateTransactionStatus(ctx context.Context, arg UpdateTransactionStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateTransactionStatus, arg.Status, arg.ID, arg.TenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

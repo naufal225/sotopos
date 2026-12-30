@@ -259,3 +259,36 @@ VALUES (
     sqlc.arg(expires_at)
 )
 RETURNING id, expires_at;
+
+-- name: DeactivateCashier :one
+UPDATE users
+SET
+    is_active      = FALSE,
+    deactivated_at = NOW()
+WHERE id = sqlc.arg(id)
+  AND tenant_id = sqlc.arg(tenant_id)
+  AND role = 'CASHIER'
+  AND is_active = TRUE
+RETURNING id, tenant_id, full_name, role::text AS role, is_active, deactivated_at;
+
+-- name: RevokeUserRefreshSessions :execrows
+UPDATE refresh_sessions
+SET revoked_at = NOW()
+WHERE user_id = sqlc.arg(user_id)
+  AND revoked_at IS NULL;
+
+-- name: RevokeDevice :one
+UPDATE devices
+SET
+    is_active  = FALSE,
+    revoked_at = NOW()
+WHERE id = sqlc.arg(id)
+  AND tenant_id = sqlc.arg(tenant_id)
+  AND is_active = TRUE
+RETURNING id, tenant_id, outlet_id, cashier_user_id, device_code, device_name, is_active, revoked_at;
+
+-- name: RevokeDeviceRefreshSessions :execrows
+UPDATE refresh_sessions
+SET revoked_at = NOW()
+WHERE device_id = sqlc.arg(device_id)
+  AND revoked_at IS NULL;

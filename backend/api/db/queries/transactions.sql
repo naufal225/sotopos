@@ -228,3 +228,148 @@ FROM void_requests
 WHERE transaction_id = sqlc.arg(transaction_id)
   AND tenant_id = sqlc.arg(tenant_id)
 ORDER BY requested_at DESC, id DESC;
+
+-- name: GetTransactionForVoid :one
+SELECT
+    id,
+    tenant_id,
+    outlet_id,
+    cashier_id,
+    device_id,
+    receipt_number,
+    status::text AS status,
+    net_amount
+FROM transactions
+WHERE id = sqlc.arg(id)
+  AND tenant_id = sqlc.arg(tenant_id)
+FOR UPDATE;
+
+-- name: CreateVoidRequest :one
+INSERT INTO void_requests (
+    id,
+    tenant_id,
+    outlet_id,
+    transaction_id,
+    requested_by,
+    reason,
+    status,
+    requested_at
+)
+VALUES (
+    sqlc.arg(id),
+    sqlc.arg(tenant_id),
+    sqlc.arg(outlet_id),
+    sqlc.arg(transaction_id),
+    sqlc.arg(requested_by),
+    sqlc.arg(reason),
+    'PENDING',
+    sqlc.arg(requested_at)
+)
+RETURNING
+    id,
+    tenant_id,
+    outlet_id,
+    transaction_id,
+    requested_by,
+    reason,
+    status::text AS status,
+    requested_at;
+
+-- name: UpdateTransactionStatus :execrows
+UPDATE transactions
+SET status = sqlc.arg(status)::text::transaction_status
+WHERE id = sqlc.arg(id)
+  AND tenant_id = sqlc.arg(tenant_id);
+
+-- name: ListVoidRequests :many
+SELECT
+    vr.id,
+    vr.tenant_id,
+    vr.outlet_id,
+    vr.transaction_id,
+    vr.requested_by,
+    vr.reason,
+    vr.status::text AS status,
+    vr.reviewed_by,
+    COALESCE(vr.review_note, '')::text AS review_note,
+    vr.requested_at,
+    vr.reviewed_at,
+    t.receipt_number,
+    t.net_amount,
+    t.status::text AS transaction_status,
+    u.full_name AS requested_by_name
+FROM void_requests vr
+JOIN transactions t ON t.id = vr.transaction_id
+JOIN users u ON u.id = vr.requested_by
+WHERE vr.tenant_id = sqlc.arg(tenant_id)
+  AND (sqlc.narg(status)::text IS NULL OR vr.status = sqlc.narg(status)::text::void_request_status)
+ORDER BY vr.requested_at DESC, vr.id DESC
+LIMIT sqlc.arg(limit_count)
+OFFSET sqlc.arg(offset_count);
+
+-- name: GetVoidRequestByID :one
+SELECT
+    vr.id,
+    vr.tenant_id,
+    vr.outlet_id,
+    vr.transaction_id,
+    vr.requested_by,
+    vr.reason,
+    vr.status::text AS status,
+    vr.reviewed_by,
+    COALESCE(vr.review_note, '')::text AS review_note,
+    vr.requested_at,
+    vr.reviewed_at,
+    t.receipt_number,
+    t.order_type::text AS order_type,
+    t.gross_amount,
+    t.discount_amount,
+    t.net_amount,
+    t.status::text AS transaction_status,
+    t.created_at_device,
+    COALESCE(t.device_name, '')::text AS device_name,
+    u.full_name AS requested_by_name
+FROM void_requests vr
+JOIN transactions t ON t.id = vr.transaction_id
+JOIN users u ON u.id = vr.requested_by
+WHERE vr.id = sqlc.arg(id)
+  AND vr.tenant_id = sqlc.arg(tenant_id)
+LIMIT 1;
+
+-- name: GetVoidRequestForUpdate :one
+SELECT
+    id,
+    tenant_id,
+    outlet_id,
+    transaction_id,
+    requested_by,
+    reason,
+    status::text AS status,
+    requested_at
+FROM void_requests
+WHERE id = sqlc.arg(id)
+  AND tenant_id = sqlc.arg(tenant_id)
+FOR UPDATE;
+
+-- name: ReviewVoidRequest :one
+UPDATE void_requests
+SET
+    status      = sqlc.arg(status)::text::void_request_status,
+    reviewed_by = sqlc.arg(reviewed_by),
+    review_note = sqlc.narg(review_note),
+    reviewed_at = NOW()
+WHERE id = sqlc.arg(id)
+  AND tenant_id = sqlc.arg(tenant_id)
+  AND status = 'PENDING'
+RETURNING
+    id,
+    tenant_id,
+    outlet_id,
+    transaction_id,
+    requested_by,
+    reason,
+    status::text AS status,
+    reviewed_by,
+    COALESCE(review_note, '')::text AS review_note,
+    requested_at,
+    reviewed_at;
