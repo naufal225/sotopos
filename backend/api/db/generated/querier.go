@@ -13,6 +13,7 @@ import (
 type Querier interface {
 	ClaimPairingCode(ctx context.Context, codeHash string) (ClaimPairingCodeRow, error)
 	CountActivePairingCodesForCashier(ctx context.Context, cashierUserID uuid.UUID) (int64, error)
+	CountUnreadNotificationsByUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	CreateDevice(ctx context.Context, arg CreateDeviceParams) (uuid.UUID, error)
 	CreatePairingCode(ctx context.Context, arg CreatePairingCodeParams) (CreatePairingCodeRow, error)
 	CreateRefreshSession(ctx context.Context, arg CreateRefreshSessionParams) error
@@ -54,6 +55,7 @@ type Querier interface {
 	ListActiveDiscountPresets(ctx context.Context, tenantID uuid.UUID) ([]ListActiveDiscountPresetsRow, error)
 	ListCategoriesSince(ctx context.Context, arg ListCategoriesSinceParams) ([]ListCategoriesSinceRow, error)
 	ListDiscountPresetsSince(ctx context.Context, arg ListDiscountPresetsSinceParams) ([]ListDiscountPresetsSinceRow, error)
+	ListNotificationsByUser(ctx context.Context, arg ListNotificationsByUserParams) ([]ListNotificationsByUserRow, error)
 	ListPaymentsByTransactionID(ctx context.Context, arg ListPaymentsByTransactionIDParams) ([]ListPaymentsByTransactionIDRow, error)
 	ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error)
 	ListProductsForCheckout(ctx context.Context, arg ListProductsForCheckoutParams) ([]ListProductsForCheckoutRow, error)
@@ -65,6 +67,8 @@ type Querier interface {
 	ListVoidRequestsByTransactionID(ctx context.Context, arg ListVoidRequestsByTransactionIDParams) ([]ListVoidRequestsByTransactionIDRow, error)
 	ListVoidUpdatesSince(ctx context.Context, arg ListVoidUpdatesSinceParams) ([]ListVoidUpdatesSinceRow, error)
 	LockCashierForPairing(ctx context.Context, arg LockCashierForPairingParams) (LockCashierForPairingRow, error)
+	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) (int64, error)
+	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (MarkNotificationReadRow, error)
 	NotifyOwnersFlaggedTx(ctx context.Context, arg NotifyOwnersFlaggedTxParams) error
 	ReviewVoidRequest(ctx context.Context, arg ReviewVoidRequestParams) (ReviewVoidRequestRow, error)
 	RevokeActiveDevicesForCashier(ctx context.Context, cashierUserID uuid.UUID) (int64, error)
