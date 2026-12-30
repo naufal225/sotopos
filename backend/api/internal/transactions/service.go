@@ -57,6 +57,11 @@ type Service interface {
 	Checkout(ctx context.Context, actor middleware.AuthContext, req CheckoutRequest, clientIP string) (CheckoutResult, error)
 	List(ctx context.Context, actor middleware.AuthContext, filter ListFilter) (TransactionListResponse, error)
 	Get(ctx context.Context, actor middleware.AuthContext, id uuid.UUID) (Transaction, error)
+	RequestVoid(ctx context.Context, actor middleware.AuthContext, txID uuid.UUID, req CreateVoidRequest, clientIP string) (VoidActionResponse, error)
+	ListVoidRequests(ctx context.Context, actor middleware.AuthContext, filter VoidListFilter) (VoidRequestListResponse, error)
+	GetVoidRequest(ctx context.Context, actor middleware.AuthContext, id uuid.UUID) (VoidRequestDetail, error)
+	ApproveVoidRequest(ctx context.Context, actor middleware.AuthContext, id uuid.UUID, req ReviewVoidRequest, clientIP string) (VoidActionResponse, error)
+	RejectVoidRequest(ctx context.Context, actor middleware.AuthContext, id uuid.UUID, req ReviewVoidRequest, clientIP string) (VoidActionResponse, error)
 }
 
 type service struct {
@@ -432,6 +437,8 @@ func (s *service) Get(ctx context.Context, actor middleware.AuthContext, id uuid
 	}
 	return detail, nil
 }
+
+
 
 func (s *service) resolveExisting(
 	ctx context.Context,

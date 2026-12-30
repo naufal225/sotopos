@@ -140,3 +140,72 @@ type Cursor struct {
 type ErrorResponse struct {
 	Error string `json:"error"`
 }
+
+type CreateVoidRequest struct {
+	Reason string `json:"reason"`
+}
+
+type ReviewVoidRequest struct {
+	ReviewNote string `json:"review_note"`
+}
+
+type VoidRequestListItem struct {
+	ID                uuid.UUID  `json:"id"`
+	OutletID          uuid.UUID  `json:"outlet_id"`
+	TransactionID     uuid.UUID  `json:"transaction_id"`
+	ReceiptNumber     string     `json:"receipt_number"`
+	NetAmount         int64      `json:"net_amount"`
+	TransactionStatus string     `json:"transaction_status"`
+	RequestedBy       uuid.UUID  `json:"requested_by"`
+	RequestedByName   string     `json:"requested_by_name"`
+	Reason            string     `json:"reason"`
+	Status            string     `json:"status"`
+	ReviewedBy        *uuid.UUID `json:"reviewed_by"`
+	ReviewNote        string     `json:"review_note"`
+	RequestedAt       time.Time  `json:"requested_at"`
+	ReviewedAt        *time.Time `json:"reviewed_at"`
+}
+
+type VoidRequestListResponse struct {
+	Items  []VoidRequestListItem `json:"items"`
+	Limit  int                   `json:"limit"`
+	Offset int                   `json:"offset"`
+}
+
+type VoidRequestDetail struct {
+	ID                uuid.UUID  `json:"id"`
+	OutletID          uuid.UUID  `json:"outlet_id"`
+	TransactionID     uuid.UUID  `json:"transaction_id"`
+	ReceiptNumber     string     `json:"receipt_number"`
+	OrderType         string     `json:"order_type"`
+	GrossAmount       int64      `json:"gross_amount"`
+	DiscountAmount    int64      `json:"discount_amount"`
+	NetAmount         int64      `json:"net_amount"`
+	TransactionStatus string     `json:"transaction_status"`
+	CreatedAtDevice   time.Time  `json:"created_at_device"`
+	DeviceName        string     `json:"device_name"`
+	RequestedBy       uuid.UUID  `json:"requested_by"`
+	RequestedByName   string     `json:"requested_by_name"`
+	Reason            string     `json:"reason"`
+	Status            string     `json:"status"`
+	ReviewedBy        *uuid.UUID `json:"reviewed_by"`
+	ReviewNote        string     `json:"review_note"`
+	RequestedAt       time.Time  `json:"requested_at"`
+	ReviewedAt        *time.Time `json:"reviewed_at"`
+}
+
+type VoidListFilter struct {
+	Status string
+	Limit  int
+	Offset int
+}
+
+type VoidActionResponse struct {
+	ID                uuid.UUID  `json:"id"`
+	TransactionID     uuid.UUID  `json:"transaction_id"`
+	Status            string     `json:"status"`
+	TransactionStatus string     `json:"transaction_status"`
+	ReviewedBy        *uuid.UUID `json:"reviewed_by,omitempty"`
+	ReviewNote        string     `json:"review_note,omitempty"`
+	ReviewedAt        *time.Time `json:"reviewed_at,omitempty"`
+}

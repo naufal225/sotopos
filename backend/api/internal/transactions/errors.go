@@ -15,6 +15,7 @@ var (
 	ErrDeviceInactive      = errors.New("device inactive")
 	ErrNotFound            = errors.New("not found")
 	ErrIdempotencyConflict = errors.New("transaction conflict")
+	ErrInvalidTransition   = errors.New("invalid state transition")
 )
 
 func validationError(message string) error {
@@ -35,6 +36,8 @@ func HTTPStatus(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return http.StatusServiceUnavailable
+	case errors.Is(err, ErrIdempotencyConflict), errors.Is(err, ErrInvalidTransition):
+		return http.StatusConflict
 	default:
 		return http.StatusInternalServerError
 	}
@@ -59,6 +62,8 @@ func publicMessage(err error) string {
 		return "Transaction ID already exists with different data"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return http.StatusText(http.StatusServiceUnavailable)
+	case errors.Is(err, ErrInvalidTransition):
+		return "Current status does not allow this action"
 	default:
 		return http.StatusText(http.StatusInternalServerError)
 	}

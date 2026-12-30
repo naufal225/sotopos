@@ -185,3 +185,114 @@ func parseListFilter(c *gin.Context) (ListFilter, error) {
 	}
 	return filter, nil
 }
+
+func (h *Handler) RequestVoid(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	txID, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+	if err != nil || txID == uuid.Nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "transaction id must be a valid UUID"})
+		return
+	}
+	var req CreateVoidRequest
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := h.svc.RequestVoid(c.Request.Context(), actor, txID, req, c.ClientIP())
+	if err != nil {
+		h.fail(c, err, "request void")
+		return
+	}
+	c.JSON(http.StatusCreated, res)
+}
+
+func (h *Handler) ListVoidRequests(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	filter := VoidListFilter{
+		Status: strings.TrimSpace(c.Query("status")),
+	}
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, ErrorResponse{Error: "limit must be an integer"})
+			return
+		}
+		filter.Limit = v
+	}
+	if raw := strings.TrimSpace(c.Query("offset")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, ErrorResponse{Error: "offset must be an integer"})
+			return
+		}
+		filter.Offset = v
+	}
+	res, err := h.svc.ListVoidRequests(c.Request.Context(), actor, filter)
+	if err != nil {
+		h.fail(c, err, "list void requests")
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *Handler) GetVoidRequest(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+	if err != nil || id == uuid.Nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "void request id must be a valid UUID"})
+		return
+	}
+	res, err := h.svc.GetVoidRequest(c.Request.Context(), actor, id)
+	if err != nil {
+		h.fail(c, err, "get void request")
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *Handler) ApproveVoidRequest(c *gin.Context) {
+	h.handleReviewVoid(c, true)
+}
+
+func (h *Handler) RejectVoidRequest(c *gin.Context) {
+	h.handleReviewVoid(c, false)
+}
+
+func (h *Handler) handleReviewVoid(c *gin.Context, approve bool) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+	if err != nil || id == uuid.Nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "void request id must be a valid UUID"})
+		return
+	}
+	var req ReviewVoidRequest
+	if c.Request.ContentLength > 0 {
+		if !bindJSON(c, &req) {
+			return
+		}
+	}
+	var (
+		res VoidActionResponse
+	)
+	if approve {
+		res, err = h.svc.ApproveVoidRequest(c.Request.Context(), actor, id, req, c.ClientIP())
+	} else {
+		res, err = h.svc.RejectVoidRequest(c.Request.Context(), actor, id, req, c.ClientIP())
+	}
+	if err != nil {
+		h.fail(c, err, "review void request")
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
