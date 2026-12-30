@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	sqlcgen "sotopos/db/generated"
+	"sotopos/internal/audit"
 	"sotopos/internal/auth"
 	"sotopos/internal/catalog"
 	"sotopos/internal/config"
@@ -58,6 +59,12 @@ func newRouter(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool) (*gin
 
 	transactions.RegisterRoutes(api, transactions.NewHandler(transactions.NewService(pool), limiter, logger), tokens)
 	sync.RegisterRoutes(api, sync.NewHandler(sync.NewService(pool, logger), limiter, logger), tokens)
+
+	var auditStore audit.Store
+	if pool != nil {
+		auditStore = sqlcgen.New(pool)
+	}
+	audit.RegisterRoutes(api, audit.NewHandler(audit.NewService(auditStore), logger), tokens)
 
 	return r, nil
 }
