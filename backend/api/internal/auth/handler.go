@@ -5,8 +5,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"sotopos/internal/middleware"
 )
@@ -143,6 +145,42 @@ func (h *Handler) CreatePairingCode(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, res)
+}
+
+func (h *Handler) DeactivateStaff(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+	if err != nil || id == uuid.Nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "staff id must be a valid UUID"})
+		return
+	}
+	res, err := h.svc.DeactivateStaff(c.Request.Context(), actor, id, c.ClientIP())
+	if err != nil {
+		h.fail(c, err, "deactivate staff")
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *Handler) RevokeDevice(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+	if err != nil || id == uuid.Nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "device id must be a valid UUID"})
+		return
+	}
+	res, err := h.svc.RevokeDevice(c.Request.Context(), actor, id, c.ClientIP())
+	if err != nil {
+		h.fail(c, err, "revoke device")
+		return
+	}
+	c.JSON(http.StatusOK, res)
 }
 
 func (h *Handler) actor(c *gin.Context) (middleware.AuthContext, bool) {

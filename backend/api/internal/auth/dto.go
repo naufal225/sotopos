@@ -95,3 +95,22 @@ type VerifyPINResponse struct {
 type ErrorResponse struct {
 	Error string `json:"error"`
 }
+
+type DeactivateStaffResponse struct {
+	ID              uuid.UUID  `json:"id"`
+	FullName        string     `json:"full_name"`
+	Role            string     `json:"role"`
+	IsActive        bool       `json:"is_active"`
+	DeactivatedAt   *time.Time `json:"deactivated_at"`
+	SessionsRevoked int64      `json:"sessions_revoked"`
+	DevicesRevoked  int64      `json:"devices_revoked"`
+}
+
+type RevokeDeviceResponse struct {
+	ID              uuid.UUID  `json:"id"`
+	DeviceCode      string     `json:"device_code"`
+	DeviceName      string     `json:"device_name"`
+	IsActive        bool       `json:"is_active"`
+	RevokedAt       *time.Time `json:"revoked_at"`
+	SessionsRevoked int64      `json:"sessions_revoked"`
+}

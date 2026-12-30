@@ -27,4 +27,14 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, tokens *platform.TokenManag
 		middleware.RequireRoles(platform.RoleOwner, platform.RolePlatformAdmin),
 		h.CreatePairingCode,
 	)
+	rg.POST("/staff/:id/deactivate",
+		middleware.RequireAuth(tokens),
+		middleware.RequireRoles(platform.RoleOwner),
+		h.DeactivateStaff,
+	)
+	rg.POST("/devices/:id/revoke",
+		middleware.RequireAuth(tokens),
+		middleware.RequireRoles(platform.RoleOwner),
+		h.RevokeDevice,
+	)
 }

@@ -43,6 +43,8 @@ type Service interface {
 	VerifyPIN(ctx context.Context, actor middleware.AuthContext, req VerifyPINRequest) (VerifyPINResponse, error)
 	CreatePairingCode(ctx context.Context, actor middleware.AuthContext, req CreatePairingCodeRequest, clientIP string) (CreatePairingCodeResponse, error)
 	Pair(ctx context.Context, req PairRequest, clientIP string) (PairResponse, error)
+	DeactivateStaff(ctx context.Context, actor middleware.AuthContext, staffID uuid.UUID, clientIP string) (DeactivateStaffResponse, error)
+	RevokeDevice(ctx context.Context, actor middleware.AuthContext, deviceID uuid.UUID, clientIP string) (RevokeDeviceResponse, error)
 }
 
 type service struct {
