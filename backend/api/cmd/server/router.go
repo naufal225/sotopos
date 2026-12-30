@@ -18,6 +18,8 @@ import (
 	"sotopos/internal/static"
 	"sotopos/internal/sync"
 	"sotopos/internal/transactions"
+	"sotopos/internal/notifications"
+	"sotopos/internal/realtime"
 )
 
 func newRouter(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool) (*gin.Engine, error) {
@@ -50,6 +52,15 @@ func newRouter(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool) (*gin
 
 	authService := auth.NewService(pool, tokens, cfg.Auth, logger)
 	auth.RegisterRoutes(api, auth.NewHandler(authService, limiter, logger), tokens)
+
+	var notificationStore notifications.Store
+	if pool != nil {
+		notificationStore = sqlcgen.New(pool)
+	}
+	notifications.RegisterRoutes(api, notifications.NewHandler(notifications.NewService(notificationStore), logger), tokens)
+
+	broker := realtime.NewBroker()
+	realtime.RegisterRoutes(api, realtime.NewHandler(broker, logger), tokens, logger)
 
 	var catalogStore catalog.Store
 	if pool != nil {
